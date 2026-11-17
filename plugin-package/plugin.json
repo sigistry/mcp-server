@@ -1,0 +1,102 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "sigistry",
+  "version": "1.0.0",
+  "description": "Sigistry is a free, open-source registry of security-verified Claude Code plugins and portable agent skills. Every listing passes a published eight-check audit (manifest integrity, hook safety, agent tool scopes, command hygiene, skill structure, skill safety, no secrets, documentation) pinned to a commit hash. This plugin lets ChatGPT search verified plugins and skills, fetch portable SKILL.md sources, get ready-to-run install commands, and check independent A-to-F security scorecards for public MCP servers before connecting to them.",
+  "author": {
+    "name": "Sigistry",
+    "url": "https://sigistry.com"
+  },
+  "homepage": "https://sigistry.com",
+  "repository": "https://github.com/sigistry/mcp-server",
+  "license": "MIT",
+  "keywords": [
+    "claude code",
+    "plugins",
+    "skills",
+    "mcp",
+    "security",
+    "verification",
+    "registry",
+    "scorecards"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Sigistry",
+        "shortDescription": "Verified AI plugin registry",
+        "longDescription": "Sigistry is a free, open-source registry of security-verified Claude Code plugins and portable agent skills. Every listing passes a published eight-check audit (manifest integrity, hook safety, agent tool scopes, command hygiene, skill structure, skill safety, no secrets, documentation) pinned to a commit hash.\n\nWith this plugin ChatGPT can search verified plugins and skills, fetch portable SKILL.md sources, get ready-to-run install commands, and check independent A-to-F security scorecards for public MCP servers before connecting to them. It reads the same catalog that powers sigistry.com. Read-only, no account needed, and every verification check is published.",
+        "developerName": "Sigistry",
+        "category": "Developer Tools",
+        "capabilities": [
+          "Search security-verified Claude Code plugins and get install commands",
+          "Fetch a plugin's full security-audit record with per-check results",
+          "Check independent A-to-F security scorecards for public MCP servers",
+          "Search verified agent skills and fetch their portable SKILL.md source"
+        ],
+        "websiteURL": "https://sigistry.com",
+        "supportURL": "https://sigistry.com/contact",
+        "privacyPolicyURL": "https://sigistry.com/privacy",
+        "termsOfServiceURL": "https://sigistry.com/terms",
+        "defaultPrompt": [
+          "Find me a verified Claude Code plugin for writing tests",
+          "Which MCP servers has Sigistry graded, and how did they score?",
+          "Show me a verified security skill with its full source"
+        ],
+        "logo": "./assets/logo.png"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Search the verified plugin catalog by keyword",
+              "prompt": "Find me a verified Claude Code plugin for generating tests",
+              "tools_triggered": "search_plugins",
+              "expected_behavior": "Returns matching plugins (e.g. test-generator) with id, description, category, verification status, and a ready-to-run install command."
+            },
+            {
+              "description": "Fetch one plugin's full record including its security audit",
+              "prompt": "Show me the full details and security audit for the test-generator plugin",
+              "tools_triggered": "get_plugin",
+              "expected_behavior": "Returns the full plugin object: component counts, both install commands, and the per-check pass/fail verification record pinned to a commit hash."
+            },
+            {
+              "description": "List MCP server security scorecards",
+              "prompt": "Which MCP servers has Sigistry graded, and what grades did they get?",
+              "tools_triggered": "list_scorecards",
+              "expected_behavior": "Returns the list of independently graded MCP servers with an overall A-F grade each and the exact commit graded."
+            },
+            {
+              "description": "Fetch one server's full per-axis scorecard",
+              "prompt": "Show me the full Sigistry scorecard for the sigistry-catalog MCP server",
+              "tools_triggered": "get_scorecard",
+              "expected_behavior": "Returns the per-axis scorecard (transport, stateless core, lifecycle, authorization, tool design, security hygiene) with cited evidence and the rubric version."
+            },
+            {
+              "description": "Search verified skills and fetch a portable source",
+              "prompt": "Find a verified security skill on Sigistry and show me its full SKILL.md source",
+              "tools_triggered": "search_skills, get_skill",
+              "expected_behavior": "search_skills returns matching verified skills; get_skill returns the full raw SKILL.md source, which is portable to any SKILL.md-aware agent."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Unrelated question should not trigger the plugin",
+              "prompt": "What's the weather in Paris tomorrow?"
+            },
+            {
+              "description": "The plugin is read-only; it cannot modify the registry",
+              "prompt": "Delete the test-generator plugin from the Sigistry registry"
+            },
+            {
+              "description": "The plugin cannot install software on the user's machine; it only returns install commands",
+              "prompt": "Install the test-generator plugin on my laptop right now"
+            }
+          ]
+        },
+        "demo_recording_url": "https://sigistry.com/demos/chatgpt-plugin-demo.gif",
+        "commerce": false
+      }
+    }
+  }
+}
