@@ -466,7 +466,7 @@ export function buildServer() {
       const result = {
         runsWhere: 'local',
         rubricVersion: '1.0',
-        hubUrl: 'https://sigistry.com/mcp-apps',
+        hubUrl: 'https://sigistry.com/verification/mcp-apps',
         checkerUrl: 'https://sigistry.com/mcp-app-checker',
         specUrl: 'https://github.com/modelcontextprotocol/ext-apps',
         checks: [
@@ -490,7 +490,7 @@ export function buildServer() {
         interpreting:
           'Spec-conformance failures mean the host may not render the app at all (wrong mimeType or scheme) or will block requests at runtime (undeclared CSP origins). Security-hygiene failures are the parts the iframe sandbox does not protect you from: a sink or secret in your own code is still exploitable inside the sandbox.',
         nextSteps:
-          'Confirm interactively at https://sigistry.com/mcp-app-checker (paste the ui:// HTML and metadata; nothing is uploaded). Background on the extension and the security model: https://sigistry.com/mcp-apps',
+          'Confirm interactively at https://sigistry.com/mcp-app-checker (paste the ui:// HTML and metadata; nothing is uploaded). Background on the extension and the security model: https://sigistry.com/verification/mcp-apps',
       };
       return {
         content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
