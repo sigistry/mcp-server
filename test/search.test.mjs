@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { buildCatalogIndex, isFiller, nearWord, search, stem, tokens } from '../src/search.js';
 import { index, oldPluginSearch, oldSkillSearch, phrases, plugins, skills, words as meanings } from './helpers.mjs';
@@ -83,25 +83,33 @@ test('odd input neither crashes nor hangs', () => {
   assert.ok(findSkills('画个流程图').includes('flowforge-skill/FlowForge'));
 });
 
-const benchmark = new URL('./requests.json', import.meta.url);
-test('the 100 benchmark requests keep their score', { skip: !existsSync(benchmark) }, () => {
-  const set = JSON.parse(readFileSync(benchmark, 'utf8')).requests;
-  const fits = set.filter((r) => r.right.length);
-  const none = set.filter((r) => !r.right.length);
-  const times = [];
-  const run = (q) => {
-    const t = performance.now();
-    const r = find(q).slice(0, 5);
-    times.push(performance.now() - t);
-    return r;
-  };
-  const hit = fits.filter((r) => run(r.text).some((id) => r.right.includes(id))).length;
-  const empty = none.filter((r) => run(r.text).length === 0).length;
-  const p95 = times.sort((a, b) => a - b)[Math.floor(times.length * 0.95)];
-  console.log(`top five ${hit}/${fits.length}, empty ${empty}/${none.length}, 95% within ${p95.toFixed(2)} ms`);
-  assert.ok(hit / fits.length >= 0.85);
-  assert.ok(empty / none.length >= 0.8);
-  assert.ok(p95 < 20);
+const benchmark = JSON.parse(readFileSync(new URL('./requests.json', import.meta.url), 'utf8'));
+for (const name of ['requests', 'unusual']) {
+  test(`the benchmark keeps its goals: ${name}`, () => {
+    const fits = benchmark[name].filter((r) => r.right.length);
+    const none = benchmark[name].filter((r) => !r.right.length);
+    const times = [];
+    const run = (q) => {
+      const t = performance.now();
+      const r = find(q).slice(0, 5);
+      times.push(performance.now() - t);
+      return r;
+    };
+    const hit = fits.filter((r) => run(r.text).some((id) => r.right.includes(id))).length;
+    const empty = none.filter((r) => run(r.text).length === 0).length;
+    const p95 = times.sort((x, y) => x - y)[Math.floor(times.length * 0.95)];
+    console.log(`${name}: top five ${hit}/${fits.length}, empty ${empty}/${none.length}, 95% within ${p95.toFixed(2)} ms`);
+    assert.ok(hit / fits.length >= 0.85);
+    assert.ok(empty / none.length >= 0.8);
+    assert.ok(p95 < 20);
+  });
+}
+
+test('benchmark requests were not copied into the example phrases', () => {
+  const known = new Set([...phrases.requests.map(([t]) => t), ...['plugins', 'skills', 'none'].flatMap((k) => Object.values(phrases[k]).flat())].map((t) => t.toLowerCase()));
+  // The first set shares 8 stock phrases with the examples by coincidence (see BENCHMARK.md).
+  assert.ok(benchmark.requests.filter((r) => known.has(r.text.toLowerCase())).length <= 8);
+  assert.equal(benchmark.unusual.filter((r) => known.has(r.text.toLowerCase())).length, 0);
 });
 
 test('still fast with 10,000 plugins', () => {

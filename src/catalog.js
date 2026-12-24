@@ -2,13 +2,12 @@
 // Mirrors the website's marketplaceService.js transform.
 
 import { readFileSync } from 'node:fs';
-import { buildCatalogIndex, search, skillId } from './search.js';
+import { buildCatalogIndex, loadMeanings, search, skillId } from './search.js';
 
 // How people describe what each plugin does, and common needs nothing here
-// serves (edited by hand, see README "Search"), and a table of word meanings.
+// serves (edited by hand, see README "Search").
 const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const PHRASES = readJson('./search-phrases.json');
-const WORDS = readJson('./search-words.json');
 
 const MARKETPLACE_URL =
   'https://raw.githubusercontent.com/Sigistry/marketplace/main/.claude-plugin/marketplace.json';
@@ -140,16 +139,19 @@ function verificationDetail(verifiedData, id) {
   };
 }
 
-// The search index is rebuilt only when a refetch brings new catalog data.
-let icache = { plugins: null, skills: null, index: null };
+// The word table is unpacked once. The index is rebuilt only when a refetch
+// brings different catalog data, not every time the cache expires.
+const meaningOf = loadMeanings(readJson('./search-words.json'));
+let icache = { plugins: null, skills: null, content: '', index: null };
 
 async function searchIndex() {
   const [plugins, idx] = await Promise.all([fetchCatalog(), fetchSkillsIndex()]);
+  if (icache.plugins === plugins && icache.skills === idx) return icache.index;
   const skills = idx?.skills ?? [];
-  if (icache.plugins !== plugins || icache.skills !== idx) {
-    icache = { plugins, skills: idx, index: buildCatalogIndex(plugins, skills, PHRASES, WORDS) };
-  }
-  return icache.index;
+  const content = JSON.stringify([plugins, skills]);
+  const index = content === icache.content ? icache.index : buildCatalogIndex(plugins, skills, PHRASES, meaningOf);
+  icache = { plugins, skills: idx, content, index };
+  return index;
 }
 
 // Best matches first; empty when nothing in the catalog fits the request.

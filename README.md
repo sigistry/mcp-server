@@ -47,7 +47,7 @@ The file also holds examples of needs that nothing here serves. When a request i
 
 **When you add a plugin** it is searchable at once by its own listing. To make it easy to find in other words, add 20 to 40 phrases under `plugins` (or `skills`, keyed `plugin/skill`), written the way someone with the problem would say it. If the new plugin does something that has examples under `none` or in `requests` with an empty list, move those to the plugin. Then run `npm test`.
 
-`test/requests.json` is the benchmark: 100 requests written by AI agents that had seen neither the code nor the catalog, marked by others. Never copy from it into `search-phrases.json`, or the score stops meaning anything.
+`test/requests.json` is the benchmark: 319 requests written by AI agents that had seen neither the code nor the catalog, marked by others. [How it works and the results](./test/BENCHMARK.md). Never copy from it into `search-phrases.json`, or the score stops meaning anything.
 
 The website keeps a copy of both files; refresh it there with `npm run sync:search`.
 

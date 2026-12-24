@@ -92,7 +92,20 @@ export const isFiller = (text) => {
   return w.length > 0 && w.every((x) => FILLER.has(x));
 };
 
-const norm = (w) => stem(SAME.get(w) ?? w);
+/** Per-word results, forgotten once there are too many: requests must not fill the memory. */
+const remember = (fn, max = 20000) => {
+  const seen = new Map();
+  return (word) => {
+    let value = seen.get(word);
+    if (value !== undefined) return value;
+    value = fn(word);
+    if (seen.size >= max) seen.clear();
+    if (word.length < 40) seen.set(word, value);
+    return value;
+  };
+};
+
+const norm = remember((w) => stem(SAME.get(w) ?? w));
 export const tokens = (text) => rawWords(text).filter((w) => !STOP.has(w) && (w.length > 1 || w.charCodeAt(0) > 127)).map(norm);
 
 /**
@@ -113,24 +126,28 @@ export function loadMeanings({ dims, pieces, scales, vectors }) {
       table[i * dims + d] = (((d & 1 ? b >> 4 : b) & 15) - 8) * scale;
     }
   }
+  // Longest known piece first, as in BERT; nothing for a word that cannot be spelled out.
+  const spell = remember((word) => {
+    const found = [];
+    for (let i = 0, j; i < word.length; i = j) {
+      for (j = Math.min(word.length, i + 24); j > i && !ids.has((i ? '##' : '') + word.slice(i, j)); j--);
+      if (j === i) return [];
+      found.push(ids.get((i ? '##' : '') + word.slice(i, j)));
+    }
+    return found;
+  });
   return (text) => {
     const v = new Float32Array(dims);
     const plain = String(text ?? '').slice(0, MAX_TEXT).toLowerCase().normalize('NFD').replace(/\p{Mn}/gu, '');
-    for (const [word] of plain.matchAll(/[a-z0-9]+/g)) {
-      // Longest known piece first, as in BERT; skip a word that cannot be spelled out.
-      const found = [];
-      for (let i = 0, j; i < word.length; i = j) {
-        for (j = Math.min(word.length, i + 24); j > i && !ids.has((i ? '##' : '') + word.slice(i, j)); j--);
-        if (j === i) {
-          found.length = 0;
-          break;
-        }
-        found.push(ids.get((i ? '##' : '') + word.slice(i, j)));
-      }
-      for (const id of found) for (let d = 0; d < dims; d++) v[d] += table[id * dims + d];
+    for (const word of plain.match(/[a-z0-9]+/g) ?? []) {
+      for (const id of spell(word)) for (let d = 0, at = id * dims; d < dims; d++) v[d] += table[at + d];
     }
-    const len = Math.hypot(...v);
-    return len ? v.map((x) => x / len) : null;
+    let sum = 0;
+    for (let d = 0; d < dims; d++) sum += v[d] * v[d];
+    if (!sum) return null;
+    const len = Math.sqrt(sum);
+    for (let d = 0; d < dims; d++) v[d] /= len;
+    return v;
   };
 }
 
@@ -226,7 +243,8 @@ export function buildIndex(items, none = [], requests = [], meaningOf = null, op
   // Someone added a plugin for a need that was on the "nothing here" list: those
   // examples now belong to it. Only for items that have no examples of their own.
   const covered = new Set(items.keys());
-  items.forEach((item, i) => !item.phrases?.length && !requests.some(([, ids]) => ids.includes(item.id)) && covered.delete(i));
+  const asked = new Set(requests.flatMap(([, ids]) => ids));
+  items.forEach((item, i) => !item.phrases?.length && !asked.has(item.id) && covered.delete(i));
   if (covered.size < items.length) {
     drafts.forEach((d, p) => {
       if (d.item !== -1) return;
@@ -268,7 +286,11 @@ export function buildIndex(items, none = [], requests = [], meaningOf = null, op
   // Example vectors in one block of memory, already scaled by how much they count.
   const width = drafts.find((d) => d.vector)?.vector.length ?? 0;
   const matrix = new Float32Array(drafts.length * width);
-  drafts.forEach((d, p) => d.vector && matrix.set(d.vector.map((x) => x * d.boost), p * width));
+  drafts.forEach((d, p) => {
+    for (let k = 0; d.vector && k < width; k++) matrix[p * width + k] = d.vector[k] * d.boost;
+    d.vector = null;
+    d.terms = null;
+  });
 
   const spread = Array.from({ length: o.top }, (_, i) => o.decay ** i).reduce((a, b) => a + b, 0);
 
@@ -370,10 +392,10 @@ const pluginIdOf = (s) => String(s.plugin ?? '').toLowerCase().replace(/\s+/g, '
  * plugins: [{ id, name, description, tags, commands, author }], skills: skills.json entries,
  * phrases: search-phrases.json: { plugins: {id: [phrase]}, skills: {"plugin/skill": [phrase]},
  *          none: {topic: [phrase]}, requests: [[request, [plugin or "plugin/skill", ...]]] }.
- * words: search-words.json.
+ * words: search-words.json, or what loadMeanings() made of it.
  */
 export function buildCatalogIndex(plugins, skills = [], phrases = {}, words = null, options = {}) {
-  const meaningOf = words && loadMeanings(words);
+  const meaningOf = typeof words === 'function' ? words : words && loadMeanings(words);
   const byPlugin = new Map();
   for (const s of skills) {
     const id = pluginIdOf(s);
@@ -410,5 +432,15 @@ export function buildCatalogIndex(plugins, skills = [], phrases = {}, words = nu
       phrases: [...(forSkill[skillId(s)] ?? []), ...(siblings === 1 ? forPlugin[s.plugin] ?? [] : [])],
     };
   });
-  return { plugins: buildIndex(pluginItems, none, forPlugins, meaningOf, options), skills: buildIndex(skillItems, none, forSkills, meaningOf, { none: 0.77, ...options }) };
+  // Each index is built on first use: a page that searches only plugins never pays for skills.
+  let forPluginSearch;
+  let forSkillSearch;
+  return {
+    get plugins() {
+      return (forPluginSearch ??= buildIndex(pluginItems, none, forPlugins, meaningOf, options));
+    },
+    get skills() {
+      return (forSkillSearch ??= buildIndex(skillItems, none, forSkills, meaningOf, { none: 0.77, ...options }));
+    },
+  };
 }

@@ -148,6 +148,8 @@ app.get('/', (_req, res) =>
 );
 
 const PORT = process.env.PORT || 8787;
-export const server = app.listen(PORT, () =>
-  console.log(`Sigistry MCP server on :${server.address()?.port ?? PORT}/mcp`)
-);
+export const server = app.listen(PORT, () => {
+  console.log(`Sigistry MCP server on :${server.address()?.port ?? PORT}/mcp`);
+  // Build both search indexes now (about half a second), not on the first request.
+  Promise.all([restListPlugins({ q: 'warm up' }), restListSkills({ q: 'warm up' })]).catch(() => {});
+});

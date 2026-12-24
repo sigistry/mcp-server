@@ -8,3 +8,25 @@
 4. **Goals.** A right plugin in the first five for at least 85% of the requests that have one. An empty result for at least 80% of those that have none. 95% of answers within 20 ms. Every single-word search that worked before still works.
 
 Never copy these requests into `src/search-phrases.json`: a search that has seen the test cannot be measured by it.
+
+## Results, 24 December 2026
+
+Search frozen at commit aa37669. Later commits made it faster and lighter; the scores below are unchanged, and `npm test` checks them.
+
+| | Old search | New search |
+|---|---|---|
+| **The 100 requests** (`requests`) | | |
+| Right plugin in the first five | 0 of 56 | 50 of 56 (89%) |
+| Right plugin first | 0 of 56 | 50 of 56 (89%) |
+| Empty when nothing fits | 44 of 44 | 38 of 44 (86%) |
+| **219 unusual requests** (`unusual`) | | |
+| Right plugin in the first five | 0 of 82 | 74 of 82 (90%) |
+| Right plugin first | 0 of 82 | 69 of 82 (84%) |
+| Empty when nothing fits | 137 of 137 | 123 of 137 (90%) |
+| 95% of answers over MCP within | 8 ms | 12 ms |
+
+The old search is empty when nothing fits only because it was empty for all 319.
+
+**Why there is a second set.** 8 of the 100 requests turned out to be identical to an example the search had learned from, and more were close: AI writers reach for the same stock phrases. So five new writers wrote 350 more, a script removed every request that shares 60% of its words with an example, with the first 100 or with another request, before anyone marked or scored them, and three new markers marked the 219 left. The search was not changed in between.
+
+**What this does not show.** All requests were written, and all answers marked, by AI agents. Requests typed by real visitors may be harder.
