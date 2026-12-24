@@ -36,12 +36,12 @@ Responses carry `Cache-Control: public, max-age=300`. The `/v1` routes live in `
 
 ## Search
 
-One ranking serves the MCP tools, the REST API and [sigistry.com](https://sigistry.com). It is `src/search.js` plus the data file `src/search-phrases.json`: plain JavaScript, no outside service, no cost per request.
+One ranking serves the MCP tools, the REST API and [sigistry.com](https://sigistry.com). It is `src/search.js` and two data files: `src/search-phrases.json`, edited by hand, and `src/search-words.json`, generated. Plain JavaScript, no outside service, no cost per request.
 
 A request is compared with two things:
 
 1. **The listing**: name, keywords, commands, description and skills (BM25F, with light stemming and typo repair).
-2. **Examples** in `search-phrases.json`: short phrases for what each plugin and skill does, and whole example requests with their right answers. This is what connects "customers are being charged twice" to a plugin that talks about idempotency.
+2. **Examples** in `search-phrases.json`: short phrases for what each plugin and skill does, and whole example requests with their right answers. This is what connects "customers are being charged twice" to a plugin that talks about idempotency. Requests and examples are compared by the words they share and by meaning. Meaning comes from `search-words.json`, a 1 MB table of word vectors reduced from [potion-base-8M](https://huggingface.co/minishlab/potion-base-8M) (MinishLab, MIT) and adapted to requests like these. It needs no update when plugins are added.
 
 The file also holds examples of needs that nothing here serves. When a request is closer to those, or too little matches, the result is **empty**. That is on purpose: an agent installs what it is given.
 
@@ -49,7 +49,7 @@ The file also holds examples of needs that nothing here serves. When a request i
 
 `test/requests.json` is the benchmark: 319 requests written by AI agents that had seen neither the code nor the catalog, marked by others. [How it works and the results](./test/BENCHMARK.md). Never copy from it into `search-phrases.json`, or the score stops meaning anything.
 
-The website keeps a copy of both files; refresh it there with `npm run sync:search`.
+The website keeps a copy of all three files; refresh it there with `npm run sync:search`.
 
 ## Add to Claude Code
 

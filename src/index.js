@@ -31,7 +31,17 @@ app.use((req, res, next) => {
   next();
 });
 
+// Batches are answered in one go, so a huge one would hold up everybody else.
+const MAX_BATCH = 20;
+
 app.post('/mcp', async (req, res) => {
+  if (Array.isArray(req.body) && req.body.length > MAX_BATCH) {
+    return res.status(400).json({
+      jsonrpc: '2.0',
+      error: { code: -32600, message: `At most ${MAX_BATCH} messages per batch.` },
+      id: null,
+    });
+  }
   try {
     const server = buildServer();
     const transport = new StreamableHTTPServerTransport({

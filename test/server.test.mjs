@@ -54,6 +54,17 @@ test('category still filters, with and without a query', async () => {
   assert.deepEqual((await call('search_plugins', { query: 'database migration', category: 'git' })).json, []);
 });
 
+test('a filter that hides every match is named as the reason', async () => {
+  const r = await call('search_plugins', { query: 'database migration', category: 'git' });
+  assert.match(r.structuredContent.message, /filter "git"/);
+});
+
+test('huge batches are refused', async () => {
+  const batch = Array.from({ length: 21 }, (_, id) => ({ jsonrpc: '2.0', id, method: 'ping' }));
+  const res = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: JSON.stringify(batch) });
+  assert.equal(res.status, 400);
+});
+
 test('the REST API gives the same order as the MCP tools', async () => {
   const q = 'accessibility problems in our forms';
   const rest = await get(`/v1/plugins?q=${encodeURIComponent(q)}`);

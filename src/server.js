@@ -5,7 +5,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 
-import { searchPlugins, getPlugin, listCategories, searchSkills, getSkill, listScorecards, getScorecard } from './catalog.js';
+import { searchPlugins, getPlugin, listCategories, searchSkills, getSkill, listScorecards, getScorecard, isLoaded } from './catalog.js';
 
 // Shared read-only annotations: these tools never mutate anything, always
 // return the same result for the same input, and operate over the bounded
@@ -102,9 +102,16 @@ const skillHitSchema = z.object({
 });
 
 // Search tools: the first text block stays a plain JSON array. When it is empty
-// a second block says so in words, so an agent does not go on to guess.
-function searchResult(results, kind) {
-  const message = results.length ? undefined : `Nothing in the Sigistry catalog fits this request. Do not install an unrelated ${kind}; continue without one, or search again with different words if the request was vague.`;
+// a second block says why in words, so an agent does not go on to guess.
+function searchResult(results, kind, filter) {
+  let message;
+  if (!isLoaded(kind)) {
+    message = `The Sigistry catalog could not be loaded just now, so this says nothing about whether a ${kind} exists. Try again in a minute.`;
+  } else if (!results.length && filter) {
+    message = `No ${kind} matches with the filter "${String(filter).slice(0, 80)}". Try again without it, or see list_categories for the exact category names.`;
+  } else if (!results.length) {
+    message = `Nothing in the Sigistry catalog fits this request. Do not install an unrelated ${kind}; continue without one, or search again with different words if the request was vague.`;
+  }
   return {
     content: [
       { type: 'text', text: JSON.stringify(results, null, 2) },
@@ -137,12 +144,12 @@ export function buildServer() {
         results: z
           .array(searchHitSchema)
           .describe('up to 15 matching plugins, best matches first; empty when nothing fits'),
-        message: z.string().optional().describe('present only when nothing fits'),
+        message: z.string().optional().describe('why the list is empty, when it is'),
       },
       annotations: { title: 'Search Claude Code plugins', ...READ_ONLY },
     },
     async ({ query, category }) => {
-      return searchResult(await searchPlugins(query, category), 'plugin');
+      return searchResult(await searchPlugins(query, category), 'plugin', category);
     }
   );
 
@@ -220,12 +227,12 @@ export function buildServer() {
       },
       outputSchema: {
         results: z.array(skillHitSchema).describe('up to 20 matching skills, best matches first; empty when nothing fits'),
-        message: z.string().optional().describe('present only when nothing fits'),
+        message: z.string().optional().describe('why the list is empty, when it is'),
       },
       annotations: { title: 'Search verified skills', ...READ_ONLY },
     },
     async ({ query, plugin }) => {
-      return searchResult(await searchSkills(query, plugin), 'skill');
+      return searchResult(await searchSkills(query, plugin), 'skill', plugin);
     }
   );
 

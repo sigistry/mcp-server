@@ -18,6 +18,7 @@ const VERIFIED_URL =
   'https://raw.githubusercontent.com/Sigistry/marketplace/main/.claude-plugin/verified.json';
 
 const TTL_MS = 5 * 60 * 1000; // 5 minutes
+const FETCH_TIMEOUT_MS = 6000; // a silent GitHub must not hang our answers
 
 let cache = {
   plugins: [],
@@ -76,10 +77,12 @@ async function fetchCatalog() {
   try {
     const res = await fetch(MARKETPLACE_URL, {
       headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    const rawPlugins = Array.isArray(data.plugins) ? data.plugins : [];
+    if (!Array.isArray(data?.plugins)) throw new Error('unexpected marketplace.json');
+    const rawPlugins = data.plugins;
     const plugins = rawPlugins.map(transformEntry);
 
     cache = { plugins, fetchedAt: now, lastGood: plugins };
@@ -102,6 +105,7 @@ async function fetchVerified() {
   try {
     const res = await fetch(VERIFIED_URL, {
       headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -163,9 +167,16 @@ async function matchPlugins(query, category) {
 
 async function matchSkills(query, plugin) {
   const p = plugin ? String(plugin).toLowerCase().trim() : '';
-  const found = search((await searchIndex()).skills, query).map((i) => i.value);
-  return p ? found.filter((s) => s.plugin.toLowerCase() === p) : found;
+  const { skills } = await searchIndex();
+  const found = search(skills, query).map((i) => i.value);
+  return {
+    results: p ? found.filter((s) => s.plugin.toLowerCase() === p) : found,
+    all: skills.items.map((i) => i.value),
+  };
 }
+
+/** Has this catalog ever loaded? An empty answer means something else if not. */
+export const isLoaded = (kind) => !!(kind === 'skill' ? scache : cache).lastGood;
 
 export async function searchPlugins(query, category) {
   const [results, verified] = await Promise.all([matchPlugins(query, category), fetchVerified()]);
@@ -219,9 +230,10 @@ async function fetchSkillsIndex() {
   const now = Date.now();
   if (scache.data && now - scache.fetchedAt < TTL_MS) return scache.data;
   try {
-    const res = await fetch(SKILLS_URL, { headers: { Accept: 'application/json' } });
+    const res = await fetch(SKILLS_URL, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
+    if (!Array.isArray(data?.skills)) throw new Error('unexpected skills.json');
     scache = { data, fetchedAt: now, lastGood: data };
     return data;
   } catch {
@@ -249,8 +261,8 @@ function skillHit(s, skills) {
 }
 
 export async function searchSkills(query, plugin) {
-  const [results, idx] = await Promise.all([matchSkills(query, plugin), fetchSkillsIndex()]);
-  return results.slice(0, 20).map((s) => skillHit(s, idx.skills));
+  const { results, all } = await matchSkills(query, plugin);
+  return results.slice(0, 20).map((s) => skillHit(s, all));
 }
 
 // Accepts a skill name in any letter case, or the unique id "plugin/skill"
@@ -293,7 +305,7 @@ export async function getSkill(name, plugin) {
     source = cached.text;
   } else {
     try {
-      const res = await fetch(`${rawBase}/SKILL.md`);
+      const res = await fetch(`${rawBase}/SKILL.md`, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
       if (res.ok) {
         source = await res.text();
         rawCache.set(target, { text: source, fetchedAt: now });
@@ -382,7 +394,7 @@ async function fetchScorecards() {
   const now = Date.now();
   if (cardCache.data && now - cardCache.fetchedAt < TTL_MS) return cardCache.data;
   try {
-    const res = await fetch(SCORECARDS_URL, { headers: { Accept: 'application/json' } });
+    const res = await fetch(SCORECARDS_URL, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     cardCache = { data, fetchedAt: now, lastGood: data };
@@ -426,10 +438,10 @@ export async function getScorecard(id) {
 }
 
 export async function restListSkills({ q, plugin, limit, offset } = {}) {
-  const [results, idx] = await Promise.all([matchSkills(q, plugin), fetchSkillsIndex()]);
+  const { results, all } = await matchSkills(q, plugin);
   const total = results.length;
   const lim = clampLimit(limit);
   const off = toOffset(offset);
-  const page = results.slice(off, off + lim).map((s) => skillHit(s, idx.skills));
+  const page = results.slice(off, off + lim).map((s) => skillHit(s, all));
   return { total, count: page.length, limit: lim, offset: off, skills: page };
 }

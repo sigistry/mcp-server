@@ -71,7 +71,9 @@ export function stem(w) {
 }
 
 // Nobody describes a problem in more than this; pasted logs are cut here.
-const MAX_TEXT = 4000;
+const MAX_TEXT = 2000;
+const MAX_WORDS = 60;
+const MAX_REPAIRS = 8;
 
 const rawWords = (text) => {
   let t = ` ${String(text ?? '').slice(0, MAX_TEXT).toLowerCase().normalize('NFKC').replace(/[\u2019']/g, '')} `;
@@ -275,13 +277,13 @@ export function buildIndex(items, none = [], requests = [], meaningOf = null, op
     for (const v of vocabulary.get(w[0]) ?? []) if (v.startsWith(w) && weightOf(v) > most) [best, most] = [v, weightOf(v)];
     return best;
   };
-  const fix = (w) => {
-    if (w.length < 5 || known(w) || /\d/.test(w)) return w;
+  const fix = remember((w) => {
+    if (w.length < 5 || w.length > 24 || known(w) || /\d/.test(w)) return w;
     let best = w;
     let most = 0;
     for (const v of vocabulary.get(w[0]) ?? []) if (v.length > 3 && weightOf(v) > most && nearWord(w, v)) [best, most] = [v, weightOf(v)];
     return best;
-  };
+  }, 5000);
 
   // Example vectors in one block of memory, already scaled by how much they count.
   const width = drafts.find((d) => d.vector)?.vector.length ?? 0;
@@ -296,9 +298,11 @@ export function buildIndex(items, none = [], requests = [], meaningOf = null, op
 
   /** Every item's scores for one request, best first. No cut-off applied. */
   function score(query, typing = false) {
-    const raw = tokens(query);
+    const raw = tokens(query).slice(0, MAX_WORDS);
     if (typing && raw.length && !/\s$/.test(query)) raw.push(complete(raw.pop()));
-    const words = raw.map(fix);
+    // Comparing a word with the whole vocabulary is the slow part, and this server is public.
+    let repairs = MAX_REPAIRS;
+    const words = raw.map((w) => (known(w) || repairs-- > 0 ? fix(w) : w));
     const terms = new Set([...words, ...pairs(words)]);
     const text = new Float64Array(items.length);
     for (const w of terms) {
@@ -360,25 +364,46 @@ export function decide({ none, ranked }, o = DEFAULTS) {
 }
 
 /**
+ * Which items are asked for by name? "install rule-audit", "rule audit plugin", "rule-audit@sigistry".
+ * Names are plain words ("records", "code review"), so unless the name is the whole
+ * request or is written with its hyphen, the request must also say install or plugin.
+ */
+function namedIn(q) {
+  const asksForOne = ASKS_FOR_ONE.test(q);
+  const pad = (s) => ` ${s} `;
+  const hyphened = pad(q.replace(/[^\p{L}\p{N}-]+/gu, ' '));
+  const spacedOut = pad(q.replace(/[^\p{L}\p{N}]+/gu, ' '));
+  return (name) => {
+    const plain = name.toLowerCase();
+    const flat = plain.replace(/[-_]/g, ' ');
+    if (q === plain || q === flat) return true;
+    if (plain.includes('-') && hyphened.includes(pad(plain))) return true;
+    if (!asksForOne || !spacedOut.includes(pad(flat))) return false;
+    return ['install', 'the', 'use'].some((w) => spacedOut.includes(` ${w} ${flat} `)) || ['plugin', 'skill', 'sigistry'].some((w) => spacedOut.includes(` ${flat} ${w} `));
+  };
+}
+const ASKS_FOR_ONE = /\b(install|plugins?|skills?)\b|@sigistry\b/;
+
+/**
  * Search one index. Order of business:
  *  - an empty query returns everything, in catalog order;
- *  - ranked matches come first;
- *  - then listings that contain the request word for word, so nothing the old
- *    substring search found is ever lost (also covers half-typed words, ids and author names).
+ *  - items asked for by name come first, then ranked matches;
+ *  - then listings that contain the request word for word, so what the old
+ *    substring search found is not lost (author names, ids, half-typed words).
+ *    Single letters and filler ("the") only match this way while typing.
  */
 export function search(index, query, { typing = false } = {}) {
-  const q = String(query ?? '').toLowerCase().trim();
+  const q = String(query ?? '').slice(0, MAX_TEXT).toLowerCase().trim();
   if (!q) return index.items.slice();
   const hits = decide(index.score(q, typing), index.options).map((r) => r.item);
-  if (q.length < 2 || isFiller(q)) return hits;
-  const seen = new Set(hits);
-  const literal = index.items.filter((i) => i.raw.includes(q));
-  // Named outright: that item leads.
-  const slug = q.replace(/\s+/g, '-');
-  const named = literal.filter((i) => i.id.toLowerCase() === slug || i.name?.toLowerCase() === slug);
-  return [...new Set([...named, ...hits, ...literal.filter((i) => !seen.has(i))])];
+  const isNamed = namedIn(q);
+  const named = index.items.filter((i) => isNamed(i.id) || (i.name && i.name !== i.id && isNamed(i.name)));
+  const vague = q.length < 2 || isFiller(q);
+  const literal = vague && !typing ? [] : index.items.filter((i) => i.raw.includes(q));
+  return [...new Set([...named, ...hits, ...literal])];
 }
 
+const listOf = (v) => (Array.isArray(v) ? v : v ? [v] : []);
 const spaced = (s) => String(s ?? '').replace(/[-_/]/g, ' ');
 const stemOf = (path) => spaced(String(path).split('/').pop().replace(/\.md$/, ''));
 
@@ -415,9 +440,9 @@ export function buildCatalogIndex(plugins, skills = [], phrases = {}, words = nu
     const w = own.length > 5 ? 0.3 : 0.8;
     return {
       id: p.id, name: p.name, value: p,
-      raw: [p.name, spaced(p.name), p.description, ...(p.tags ?? []), p.author?.name].filter(Boolean).join(' ').toLowerCase(),
+      raw: [p.name, spaced(p.name), p.description, ...listOf(p.tags), p.author?.name].filter(Boolean).join(' ').toLowerCase(),
       fields: [
-        [spaced(p.name), 3], [(p.tags ?? []).join(' , '), 2], [p.description, 1.5], [(p.commands ?? []).map(stemOf).join(' , '), 1],
+        [spaced(p.name), 3], [listOf(p.tags).join(' , '), 2], [p.description, 1.5], [listOf(p.commands).map(stemOf).join(' , '), 1],
         ...own.map((s) => [`${spaced(s.name)} ${s.description ?? ''}`, w]),
       ],
       phrases: [...(forPlugin[p.id] ?? []), ...own.flatMap((s) => forSkill[skillId(s)] ?? [])],

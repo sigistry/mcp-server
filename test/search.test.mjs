@@ -49,6 +49,18 @@ test('a plugin or skill asked for by name comes first', () => {
   for (const s of skills) assert.equal(findSkills(s.name)[0].split('/')[1], s.name);
 });
 
+test('a plugin or skill named inside a request comes first', () => {
+  for (const { id } of plugins) {
+    for (const q of [`install ${id}`, `${id} plugin`, `install the ${id.replaceAll('-', ' ')} plugin`, `${id}@sigistry`, `/plugin install ${id}@sigistry`]) assert.equal(find(q)[0], id, q);
+  }
+  for (const s of skills) assert.ok(findSkills(`use the ${s.name} skill`).slice(0, 4).includes(`${s.plugin}/${s.name}`), s.name);
+  assert.notEqual(find('move old customer records to another database')[0], 'records');
+});
+
+test('while typing, the first letters still show something', () => {
+  for (const q of ['d', 'do', 'me', 'first']) assert.ok(find(q, { typing: true }).length > 0, q);
+});
+
 test('half-typed words work while typing', () => {
   assert.ok(find('database migrat', { typing: true }).includes('sql-safety-net'));
   assert.ok(find('kubern', { typing: true }).includes('ci-incident-medic'));
@@ -110,6 +122,20 @@ test('benchmark requests were not copied into the example phrases', () => {
   // The first set shares 8 stock phrases with the examples by coincidence (see BENCHMARK.md).
   assert.ok(benchmark.requests.filter((r) => known.has(r.text.toLowerCase())).length <= 8);
   assert.equal(benchmark.unusual.filter((r) => known.has(r.text.toLowerCase())).length, 0);
+});
+
+test('a long request of made-up words stays cheap', () => {
+  const junk = Array.from({ length: 24 }, (_, k) => Array.from({ length: 500 }, (_, i) => `s${(i * 7919 + k * 104729).toString(36).replace(/\d/g, 'e')}ab`).join(' '));
+  const t = performance.now();
+  for (const q of junk) find(q);
+  const each = (performance.now() - t) / junk.length;
+  console.log(`made-up words: ${each.toFixed(1)} ms each`);
+  assert.ok(each < 40);
+});
+
+test('listing fields that are a string instead of a list do no harm', () => {
+  const odd = buildCatalogIndex([{ id: 'odd-one', name: 'odd-one', description: 'x', tags: 'terraform', commands: './commands/' }], [], phrases, meanings);
+  assert.equal(search(odd.plugins, 'terraform')[0].id, 'odd-one');
 });
 
 test('still fast with 10,000 plugins', () => {
