@@ -92,13 +92,27 @@ const pluginSchema = {
 
 // Output shape of a single skill search hit.
 const skillHitSchema = z.object({
-  name: z.string().describe('stable skill name, e.g. "assessment-scoring"'),
+  id: z.string().describe('unique id "plugin/skill", accepted by get_skill, e.g. "kit-explain-diff/run"'),
+  name: z.string().describe('skill name, e.g. "assessment-scoring"; not always unique, see id'),
   description: z.string().describe('the skill trigger: when an agent should load it'),
   plugin: z.string().describe('parent plugin id that ships this skill'),
   verification: z.string().describe('verification status of the parent plugin; prefer "verified"'),
   installCommand: z.string().describe('Claude Code command installing the parent plugin (skill loads automatically)'),
   detailUrl: z.string().describe('human-readable page for this skill'),
 });
+
+// Search tools: the first text block stays a plain JSON array. When it is empty
+// a second block says so in words, so an agent does not go on to guess.
+function searchResult(results, kind) {
+  const message = results.length ? undefined : `Nothing in the Sigistry catalog fits this request. Do not install an unrelated ${kind}; continue without one, or search again with different words if the request was vague.`;
+  return {
+    content: [
+      { type: 'text', text: JSON.stringify(results, null, 2) },
+      ...(message ? [{ type: 'text', text: message }] : []),
+    ],
+    structuredContent: { results, ...(message ? { message } : {}) },
+  };
+}
 
 export function buildServer() {
   const server = new McpServer({ name: 'sigistry', version: '1.7.0' });
@@ -108,12 +122,12 @@ export function buildServer() {
     {
       title: 'Search Claude Code plugins',
       description:
-        'Search the Sigistry marketplace of Claude Code plugins by keyword and/or category. Returns matches with their install command and verification status (the registry runs an eight-check security audit; prefer "verified" plugins when recommending an install).',
+        'Search the Sigistry marketplace of Claude Code plugins. Describe the problem in plain words, use keywords, or filter by category. Returns the best matches first, or an empty list when nothing in the catalog fits: in that case do not install an unrelated plugin. Matches come with their install command and verification status (the registry runs an eight-check security audit; prefer "verified" plugins when recommending an install).',
       inputSchema: {
         query: z
           .string()
           .optional()
-          .describe('keywords, e.g. "database migration"'),
+          .describe('the problem in plain words or keywords, e.g. "rename a column without downtime" or "database migration"'),
         category: z
           .string()
           .optional()
@@ -122,16 +136,13 @@ export function buildServer() {
       outputSchema: {
         results: z
           .array(searchHitSchema)
-          .describe('up to 15 matching plugins, best matches first'),
+          .describe('up to 15 matching plugins, best matches first; empty when nothing fits'),
+        message: z.string().optional().describe('present only when nothing fits'),
       },
       annotations: { title: 'Search Claude Code plugins', ...READ_ONLY },
     },
     async ({ query, category }) => {
-      const results = await searchPlugins(query, category);
-      return {
-        content: [{ type: 'text', text: JSON.stringify(results, null, 2) }],
-        structuredContent: { results },
-      };
+      return searchResult(await searchPlugins(query, category), 'plugin');
     }
   );
 
@@ -202,22 +213,19 @@ export function buildServer() {
     {
       title: 'Search verified Claude Code skills',
       description:
-        'Search the Sigistry catalog of verified skills (SKILL.md instruction sets for AI agents) by keyword, optionally filtered to one parent plugin. Every skill passed the skill-safety check: no command shadowing, honestly-scoped triggers, no injection or concealment language, no unsafe scripts. Use get_skill to fetch the full portable source of a match.',
+        'Search the Sigistry catalog of verified skills (SKILL.md instruction sets for AI agents) by problem or keyword, optionally filtered to one parent plugin. Best matches first, or an empty list when nothing fits. Every skill passed the skill-safety check: no command shadowing, honestly-scoped triggers, no injection or concealment language, no unsafe scripts. Use get_skill to fetch the full portable source of a match.',
       inputSchema: {
-        query: z.string().optional().describe('keywords, e.g. "changelog" or "security review"'),
+        query: z.string().optional().describe('the problem in plain words or keywords, e.g. "customers are charged twice" or "changelog"'),
         plugin: z.string().optional().describe('restrict to skills shipped by this plugin id'),
       },
       outputSchema: {
-        results: z.array(skillHitSchema).describe('up to 20 matching skills, best matches first'),
+        results: z.array(skillHitSchema).describe('up to 20 matching skills, best matches first; empty when nothing fits'),
+        message: z.string().optional().describe('present only when nothing fits'),
       },
       annotations: { title: 'Search verified skills', ...READ_ONLY },
     },
     async ({ query, plugin }) => {
-      const results = await searchSkills(query, plugin);
-      return {
-        content: [{ type: 'text', text: JSON.stringify(results, null, 2) }],
-        structuredContent: { results },
-      };
+      return searchResult(await searchSkills(query, plugin), 'skill');
     }
   );
 
@@ -228,10 +236,12 @@ export function buildServer() {
       description:
         'Get one Sigistry skill by name, including the full raw SKILL.md source. The source is portable: it can be applied directly in any SKILL.md-aware agent (Claude Code, Claude Desktop, and others) without installing anything, or installed natively in Claude Code via the parent plugin, which keeps it verified and updated. The returned skill passed the Sigistry skill-safety check at the parent plugin\'s verification date.',
       inputSchema: {
-        name: z.string().describe('the skill name, e.g. "assessment-scoring" (find names via search_skills)'),
+        name: z.string().describe('the skill name, e.g. "assessment-scoring", or its unique id "plugin/skill" (find both via search_skills)'),
+        plugin: z.string().optional().describe('parent plugin id, needed only when several plugins ship a skill with this name'),
       },
       outputSchema: {
         ...skillHitSchema.shape,
+        sameName: z.array(z.string()).optional().describe('ids of other skills with the same name, when a bare name was ambiguous'),
         pluginCategory: z.string().nullable().describe('category of the parent plugin'),
         verifiedDate: z.string().nullable().describe('date of the verification run covering this skill'),
         hosting: z.string().describe('"registry" (vendored here) or "external" (author repo, verified at a pinned commit)'),
@@ -245,8 +255,8 @@ export function buildServer() {
       },
       annotations: { title: 'Get a verified skill', ...READ_ONLY },
     },
-    async ({ name }) => {
-      const skill = await getSkill(name);
+    async ({ name, plugin }) => {
+      const skill = await getSkill(name, plugin);
       if (!skill) {
         const msg = {
           error: 'not_found',

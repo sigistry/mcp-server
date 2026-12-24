@@ -115,8 +115,10 @@ v1.get('/skills', h(async (req, res) => {
   res.json(await restListSkills({ q, plugin, limit, offset }));
 }));
 
-v1.get('/skills/:name', h(async (req, res) => {
-  const skill = await getSkill(req.params.name);
+// /skills/{name}, or /skills/{plugin}/{name} when several plugins ship a skill
+// with the same name.
+v1.get(['/skills/:name', '/skills/:plugin/:name'], h(async (req, res) => {
+  const skill = await getSkill(req.params.name, req.params.plugin ?? req.query.plugin);
   if (!skill) return notFound(res, `No skill named "${req.params.name}". List names via GET /v1/skills.`);
   res.json(skill);
 }));

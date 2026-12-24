@@ -1,6 +1,13 @@
 // Catalog: fetch + transform + cache of the Sigistry marketplace.json.
 // Mirrors the website's marketplaceService.js transform.
 
+import { readFileSync } from 'node:fs';
+import { buildCatalogIndex, search, skillId } from './search.js';
+
+// How people describe what each plugin does, and common needs nothing here
+// serves. Data for search.js; edited by hand, see README "Search".
+const PHRASES = JSON.parse(readFileSync(new URL('./search-phrases.json', import.meta.url), 'utf8'));
+
 const MARKETPLACE_URL =
   'https://raw.githubusercontent.com/Sigistry/marketplace/main/.claude-plugin/marketplace.json';
 
@@ -131,20 +138,33 @@ function verificationDetail(verifiedData, id) {
   };
 }
 
-export async function searchPlugins(query, category) {
-  const [plugins, verified] = await Promise.all([fetchCatalog(), fetchVerified()]);
-  const q = query ? String(query).toLowerCase().trim() : '';
-  const cat = category ? String(category).toLowerCase().trim() : '';
+// The search index is rebuilt only when a refetch brings new catalog data.
+let icache = { plugins: null, skills: null, index: null };
 
-  let results = plugins;
-  if (q) {
-    results = results.filter((p) => p.searchableText.includes(q));
+async function searchIndex() {
+  const [plugins, idx] = await Promise.all([fetchCatalog(), fetchSkillsIndex()]);
+  const skills = idx?.skills ?? [];
+  if (icache.plugins !== plugins || icache.skills !== idx) {
+    icache = { plugins, skills: idx, index: buildCatalogIndex(plugins, skills, PHRASES) };
   }
-  if (cat) {
-    results = results.filter(
-      (p) => (p.category || '').toLowerCase() === cat
-    );
-  }
+  return icache.index;
+}
+
+// Best matches first; empty when nothing in the catalog fits the request.
+async function matchPlugins(query, category) {
+  const cat = category ? String(category).toLowerCase().trim() : '';
+  const found = search((await searchIndex()).plugins, query).map((i) => i.value);
+  return cat ? found.filter((p) => (p.category || '').toLowerCase() === cat) : found;
+}
+
+async function matchSkills(query, plugin) {
+  const p = plugin ? String(plugin).toLowerCase().trim() : '';
+  const found = search((await searchIndex()).skills, query).map((i) => i.value);
+  return p ? found.filter((s) => s.plugin.toLowerCase() === p) : found;
+}
+
+export async function searchPlugins(query, category) {
+  const [results, verified] = await Promise.all([matchPlugins(query, category), fetchVerified()]);
 
   return results.slice(0, 15).map((p) => ({
     id: p.id,
@@ -189,7 +209,7 @@ const SKILLS_URL =
 const RAW_BASE = 'https://raw.githubusercontent.com/Sigistry/marketplace/main';
 
 let scache = { data: null, fetchedAt: 0, lastGood: null };
-let rawCache = new Map(); // skill name -> { text, fetchedAt }
+let rawCache = new Map(); // "plugin/skill" -> { text, fetchedAt }
 
 async function fetchSkillsIndex() {
   const now = Date.now();
@@ -209,41 +229,49 @@ async function fetchSkillsIndex() {
   }
 }
 
-function skillHit(s) {
+// The website has one page per skill name, so when names collide only the first
+// skill owns it; the others link to their plugin's page.
+function skillHit(s, skills) {
+  const ownsPage = skills.find((x) => x.name === s.name) === s;
   return {
+    id: skillId(s),
     name: s.name,
     description: s.description,
     plugin: s.plugin,
     verification: s.status ?? 'unknown',
     installCommand: `/plugin install ${s.plugin}@sigistry`,
-    detailUrl: `https://sigistry.com/skills/${s.name}`,
+    detailUrl: `https://sigistry.com/${ownsPage ? `skills/${s.name}` : `plugin/${s.plugin}`}`,
   };
 }
 
 export async function searchSkills(query, plugin) {
-  const idx = await fetchSkillsIndex();
-  const skills = idx?.skills ?? [];
-  const q = query ? String(query).toLowerCase().trim() : '';
-  const p = plugin ? String(plugin).toLowerCase().trim() : '';
-
-  let results = skills;
-  if (q) {
-    results = results.filter(
-      (s) =>
-        s.name.toLowerCase().includes(q) ||
-        (s.description || '').toLowerCase().includes(q)
-    );
-  }
-  if (p) results = results.filter((s) => s.plugin.toLowerCase() === p);
-
-  return results.slice(0, 20).map(skillHit);
+  const [results, idx] = await Promise.all([matchSkills(query, plugin), fetchSkillsIndex()]);
+  return results.slice(0, 20).map((s) => skillHit(s, idx.skills));
 }
 
-export async function getSkill(name) {
+// Accepts a skill name in any letter case, or the unique id "plugin/skill"
+// ("plugin:skill" works too). Several plugins may ship a skill with the same
+// name: a bare name then returns the first and lists the rest.
+function resolveSkill(skills, name, plugin) {
+  let target = name ? String(name).toLowerCase().trim() : '';
+  let owner = plugin ? String(plugin).toLowerCase().trim() : '';
+  const split = target.search(/[/:]/);
+  if (split > 0) {
+    owner = target.slice(0, split);
+    target = target.slice(split + 1);
+  }
+  const found = skills.filter(
+    (s) => s.name.toLowerCase() === target && (!owner || s.plugin.toLowerCase() === owner)
+  );
+  return { skill: found[0] ?? null, others: found.slice(1) };
+}
+
+export async function getSkill(name, plugin) {
   const idx = await fetchSkillsIndex();
-  const target = name ? String(name).toLowerCase().trim() : '';
-  const skill = (idx?.skills ?? []).find((s) => s.name === target);
+  const skills = idx?.skills ?? [];
+  const { skill, others } = resolveSkill(skills, name, plugin);
   if (!skill) return null;
+  const target = skillId(skill);
 
   // Raw SKILL.md, cached per skill: this is the portable artifact an agent
   // can apply directly (Claude Code, Claude Desktop, or any SKILL.md-aware
@@ -272,7 +300,8 @@ export async function getSkill(name) {
   }
 
   return {
-    ...skillHit(skill),
+    ...skillHit(skill, skills),
+    ...(others.length ? { sameName: others.map(skillId) } : {}),
     pluginCategory: skill.pluginCategory ?? null,
     verifiedDate: skill.verifiedDate ?? null,
     hosting: skill.hosting ?? 'registry',
@@ -312,12 +341,7 @@ function publicPlugin(p, verified) {
 }
 
 export async function restListPlugins({ q, category, limit, offset } = {}) {
-  const [plugins, verified] = await Promise.all([fetchCatalog(), fetchVerified()]);
-  const query = q ? String(q).toLowerCase().trim() : '';
-  const cat = category ? String(category).toLowerCase().trim() : '';
-  let results = plugins;
-  if (query) results = results.filter((p) => p.searchableText.includes(query));
-  if (cat) results = results.filter((p) => (p.category || '').toLowerCase() === cat);
+  const [results, verified] = await Promise.all([matchPlugins(q, category), fetchVerified()]);
   const total = results.length;
   const lim = clampLimit(limit);
   const off = toOffset(offset);
@@ -398,22 +422,10 @@ export async function getScorecard(id) {
 }
 
 export async function restListSkills({ q, plugin, limit, offset } = {}) {
-  const idx = await fetchSkillsIndex();
-  const skills = idx?.skills ?? [];
-  const query = q ? String(q).toLowerCase().trim() : '';
-  const p = plugin ? String(plugin).toLowerCase().trim() : '';
-  let results = skills;
-  if (query) {
-    results = results.filter(
-      (s) =>
-        s.name.toLowerCase().includes(query) ||
-        (s.description || '').toLowerCase().includes(query)
-    );
-  }
-  if (p) results = results.filter((s) => s.plugin.toLowerCase() === p);
+  const [results, idx] = await Promise.all([matchSkills(q, plugin), fetchSkillsIndex()]);
   const total = results.length;
   const lim = clampLimit(limit);
   const off = toOffset(offset);
-  const page = results.slice(off, off + lim).map(skillHit);
+  const page = results.slice(off, off + lim).map((s) => skillHit(s, idx.skills));
   return { total, count: page.length, limit: lim, offset: off, skills: page };
 }
