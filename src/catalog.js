@@ -5,8 +5,10 @@ import { readFileSync } from 'node:fs';
 import { buildCatalogIndex, search, skillId } from './search.js';
 
 // How people describe what each plugin does, and common needs nothing here
-// serves. Data for search.js; edited by hand, see README "Search".
-const PHRASES = JSON.parse(readFileSync(new URL('./search-phrases.json', import.meta.url), 'utf8'));
+// serves (edited by hand, see README "Search"), and a table of word meanings.
+const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
+const PHRASES = readJson('./search-phrases.json');
+const WORDS = readJson('./search-words.json');
 
 const MARKETPLACE_URL =
   'https://raw.githubusercontent.com/Sigistry/marketplace/main/.claude-plugin/marketplace.json';
@@ -145,7 +147,7 @@ async function searchIndex() {
   const [plugins, idx] = await Promise.all([fetchCatalog(), fetchSkillsIndex()]);
   const skills = idx?.skills ?? [];
   if (icache.plugins !== plugins || icache.skills !== idx) {
-    icache = { plugins, skills: idx, index: buildCatalogIndex(plugins, skills, PHRASES) };
+    icache = { plugins, skills: idx, index: buildCatalogIndex(plugins, skills, PHRASES, WORDS) };
   }
   return icache.index;
 }

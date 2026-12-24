@@ -148,6 +148,6 @@ app.get('/', (_req, res) =>
 );
 
 const PORT = process.env.PORT || 8787;
-app.listen(PORT, () =>
-  console.log(`Sigistry MCP server on :${PORT}/mcp`)
+export const server = app.listen(PORT, () =>
+  console.log(`Sigistry MCP server on :${server.address()?.port ?? PORT}/mcp`)
 );
