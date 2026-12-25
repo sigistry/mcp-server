@@ -31,7 +31,17 @@ app.use((req, res, next) => {
   next();
 });
 
+// Batches are answered in one go, so a huge one would hold up everybody else.
+const MAX_BATCH = 20;
+
 app.post('/mcp', async (req, res) => {
+  if (Array.isArray(req.body) && req.body.length > MAX_BATCH) {
+    return res.status(400).json({
+      jsonrpc: '2.0',
+      error: { code: -32600, message: `At most ${MAX_BATCH} messages per batch.` },
+      id: null,
+    });
+  }
   try {
     const server = buildServer();
     const transport = new StreamableHTTPServerTransport({
@@ -115,8 +125,10 @@ v1.get('/skills', h(async (req, res) => {
   res.json(await restListSkills({ q, plugin, limit, offset }));
 }));
 
-v1.get('/skills/:name', h(async (req, res) => {
-  const skill = await getSkill(req.params.name);
+// /skills/{name}, or /skills/{plugin}/{name} when several plugins ship a skill
+// with the same name.
+v1.get(['/skills/:name', '/skills/:plugin/:name'], h(async (req, res) => {
+  const skill = await getSkill(req.params.name, req.params.plugin ?? req.query.plugin);
   if (!skill) return notFound(res, `No skill named "${req.params.name}". List names via GET /v1/skills.`);
   res.json(skill);
 }));
@@ -146,6 +158,8 @@ app.get('/', (_req, res) =>
 );
 
 const PORT = process.env.PORT || 8787;
-app.listen(PORT, () =>
-  console.log(`Sigistry MCP server on :${PORT}/mcp`)
-);
+export const server = app.listen(PORT, () => {
+  console.log(`Sigistry MCP server on :${server.address()?.port ?? PORT}/mcp`);
+  // Build both search indexes now (about half a second), not on the first request.
+  Promise.all([restListPlugins({ q: 'warm up' }), restListSkills({ q: 'warm up' })]).catch(() => {});
+});

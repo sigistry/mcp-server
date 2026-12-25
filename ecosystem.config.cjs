@@ -3,6 +3,9 @@ module.exports = {
     {
       name: "sigistry-mcp",
       script: "src/index.js",
+      // Keeps memory near 140 MB, also while the search index is rebuilt after a
+      // catalog change. Without it Node lets garbage pile up to about 250 MB.
+      node_args: "--max-old-space-size=160 --max-semi-space-size=4",
       cwd: __dirname,
       instances: 1,
       exec_mode: "fork",

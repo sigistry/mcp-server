@@ -96,7 +96,8 @@ const Plugin = {
 const SkillSummary = {
   type: 'object',
   properties: {
-    name: { type: 'string', example: 'assessment-scoring' },
+    id: { type: 'string', example: 'code-auditor/assessment-scoring', description: 'unique id "plugin/name"; fetch it at /v1/skills/{plugin}/{name}' },
+    name: { type: 'string', example: 'assessment-scoring', description: 'not always unique: several plugins may ship a skill with the same name' },
     description: { type: 'string', description: 'the skill trigger: when an agent should load it' },
     plugin: { type: 'string', description: 'parent plugin id that ships this skill' },
     verification: { ...verificationStatus, description: 'verification status of the parent plugin' },
@@ -112,6 +113,7 @@ const Skill = {
       type: 'object',
       description: 'Full skill record, including the portable raw SKILL.md source.',
       properties: {
+        sameName: { type: 'array', items: { type: 'string' }, description: 'ids of other skills with the same name, when a bare name was ambiguous' },
         pluginCategory: { type: 'string', nullable: true },
         verifiedDate: { type: 'string', nullable: true, format: 'date' },
         hosting: { type: 'string', enum: ['registry', 'external'] },
@@ -238,7 +240,7 @@ export const openApiSpec = {
         summary: 'List and search plugins',
         operationId: 'listPlugins',
         parameters: [
-          { name: 'q', in: 'query', description: 'Full-text keyword filter over name, description, keywords, and author.', schema: { type: 'string' } },
+          { name: 'q', in: 'query', description: 'What you need, in plain words or keywords, e.g. "customers are charged twice". Best matches first; an empty page (total 0) means nothing in the catalog fits.', schema: { type: 'string' } },
           { name: 'category', in: 'query', description: 'Exact category match, e.g. "database", "devops".', schema: { type: 'string' } },
           limitParam,
           offsetParam,
@@ -276,7 +278,7 @@ export const openApiSpec = {
         summary: 'List and search skills',
         operationId: 'listSkills',
         parameters: [
-          { name: 'q', in: 'query', description: 'Keyword filter over skill name and description.', schema: { type: 'string' } },
+          { name: 'q', in: 'query', description: 'What you need, in plain words or keywords. Best matches first; an empty page (total 0) means nothing fits.', schema: { type: 'string' } },
           { name: 'plugin', in: 'query', description: 'Restrict to skills shipped by this plugin id.', schema: { type: 'string' } },
           limitParam,
           offsetParam,
@@ -289,7 +291,22 @@ export const openApiSpec = {
         tags: ['skills'],
         summary: 'Get one skill by name, with portable source',
         operationId: 'getSkill',
-        parameters: [{ name: 'name', in: 'path', required: true, description: 'Stable skill name, e.g. "assessment-scoring".', schema: { type: 'string' } }],
+        parameters: [{ name: 'name', in: 'path', required: true, description: 'Skill name in any letter case, e.g. "assessment-scoring". If several plugins ship it, the first is returned and sameName lists the others.', schema: { type: 'string' } }],
+        responses: {
+          200: { description: 'The full skill record including raw SKILL.md.', ...jsonResponse('#/components/schemas/Skill') },
+          404: notFound,
+        },
+      },
+    },
+    '/v1/skills/{plugin}/{name}': {
+      get: {
+        tags: ['skills'],
+        summary: 'Get one skill by its unique id, with portable source',
+        operationId: 'getPluginSkill',
+        parameters: [
+          { name: 'plugin', in: 'path', required: true, description: 'Parent plugin id, e.g. "kit-explain-diff".', schema: { type: 'string' } },
+          { name: 'name', in: 'path', required: true, description: 'Skill name, e.g. "run".', schema: { type: 'string' } },
+        ],
         responses: {
           200: { description: 'The full skill record including raw SKILL.md.', ...jsonResponse('#/components/schemas/Skill') },
           404: notFound,

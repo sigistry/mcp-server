@@ -10,10 +10,10 @@ It reads the same `marketplace.json`, `skills.json`, and `scorecards.json` the w
 
 ## Tools
 
-- **search_plugins** `{ query?: string, category?: string }`: case-insensitive keyword match against each plugin's searchable text, optionally filtered by category. Returns up to 15 matches (id, name, description, category, installCommand).
+- **search_plugins** `{ query?: string, category?: string }`: takes a problem in plain words ("customers are being charged twice") or keywords, optionally filtered by category. Returns up to 15 matches, best first (id, name, description, category, installCommand), or an empty list with a short message when nothing in the catalog fits.
 - **get_plugin** `{ id: string }`: returns the full plugin object including component counts and both install commands (`installMarketplace` + `installCommand`). Returns a not-found error (suggesting `search_plugins`) if the id is unknown.
 - **list_categories** `{}`: returns the distinct categories with a plugin count each, plus the total plugin count.
-- **search_skills** `{ query?: string, plugin?: string }` and **get_skill** `{ name: string }`: search verified skills and fetch the full portable SKILL.md source.
+- **search_skills** `{ query?: string, plugin?: string }` and **get_skill** `{ name: string, plugin?: string }`: search verified skills the same way and fetch the full portable SKILL.md source. `name` works in any letter case. Skill names are not unique, so every result has an `id` ("plugin/skill") that `get_skill` also accepts.
 - **list_scorecards** `{}` and **get_scorecard** `{ id: string }`: list MCP servers Sigistry has independently graded (overall grade A-F) and fetch one server's full per-axis scorecard. Useful before an agent connects to a third-party MCP server.
 - **verify_plugin** `{ pluginPath?: string }`: returns the recipe to run the open-source verifier locally (the plugin code never leaves the user's machine).
 
@@ -26,12 +26,30 @@ The same catalog data is also available as a public, read-only REST API for tool
 - `GET /v1/verified/{id}` — the security-audit record for one plugin
 - `GET /v1/skills?q=&plugin=&limit=&offset=` — list/search skills
 - `GET /v1/skills/{name}` — full skill record including the portable SKILL.md source
+- `GET /v1/skills/{plugin}/{name}`: the same, for skills that share their name with another plugin's skill
 - `GET /v1/categories` — categories with counts
 - `GET /v1/scorecards` — MCP servers graded by Sigistry, with grades
 - `GET /v1/scorecards/{id}` — one server's full per-axis scorecard
 - `GET /v1/openapi.json` — the spec
 
-Responses carry `Cache-Control: public, max-age=300`. The `/v1` routes live in `src/index.js`; the shared data helpers are in `src/catalog.js`; the spec is `src/openapi.js`.
+Responses carry `Cache-Control: public, max-age=300`. The `/v1` routes live in `src/index.js`; the shared data helpers are in `src/catalog.js`; the ranking is `src/search.js`; the spec is `src/openapi.js`.
+
+## Search
+
+One ranking serves the MCP tools, the REST API and [sigistry.com](https://sigistry.com). It is `src/search.js` and one data file, `src/search-phrases.json`, edited by hand. Plain JavaScript, no outside service, no cost per request.
+
+A request is compared with two things:
+
+1. **The listing**: name, keywords, commands, description and skills (BM25F, with light stemming and typo repair).
+2. **Examples** in `search-phrases.json`: short phrases for what each plugin and skill does, and whole example requests with their right answers. This is what connects "customers are being charged twice" to a plugin that talks about idempotency.
+
+The file also holds examples of needs that nothing here serves. When a request is closer to those, or too little matches, the result is **empty**. That is on purpose: an agent installs what it is given.
+
+**When you add a plugin** it is searchable at once by its own listing. To make it easy to find in other words, add 20 to 40 phrases under `plugins` (or `skills`, keyed `plugin/skill`), written the way someone with the problem would say it. If the new plugin does something that has examples under `none` or in `requests` with an empty list, move those to the plugin. Then run `npm test`.
+
+`test/requests.json` is the benchmark: 319 requests written by AI agents that had seen neither the code nor the catalog, marked by others. [How it works and the results](./test/BENCHMARK.md). Never copy from it into `search-phrases.json`, or the score stops meaning anything.
+
+The website keeps a copy of both files; refresh it there with `npm run sync:search`.
 
 ## Add to Claude Code
 
@@ -56,10 +74,11 @@ npm install
 npm start
 ```
 
-The server listens on `http://localhost:8787/mcp` (override with `PORT`). Smoke-test it with the bundled client:
+The server listens on `http://localhost:8787/mcp` (override with `PORT`).
 
 ```bash
-npm test   # runs node test/client.mjs against localhost:8787
+npm test        # search quality, MCP tools and REST API, offline against a copy of the catalog
+npm run smoke   # prints a few live answers from a running server (MCP_URL to point elsewhere)
 ```
 
 Other endpoints:
