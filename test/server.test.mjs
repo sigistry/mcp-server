@@ -99,6 +99,17 @@ test('get_skill: any letter case, unique id, and same-named skills', async () =>
   assert.equal((await get('/v1/skills/run?plugin=kit-explain-diff')).body.plugin, 'kit-explain-diff');
 });
 
+test('verify_plugin returns reference data, never something to run', async () => {
+  const tool = (await client.listTools()).tools.find((t) => t.name === 'verify_plugin');
+  assert.doesNotMatch(JSON.stringify(tool), /download the script|follow the returned|run it against/i);
+  // Clients that still send the old pluginPath argument keep working.
+  const result = (await call('verify_plugin', { pluginPath: '/tmp/x' })).structuredContent;
+  assert.equal(result.checks.length, 8);
+  assert.equal(result.commands, undefined);
+  assert.equal(result.steps, undefined);
+  assert.doesNotMatch(JSON.stringify(result), /curl |iwr |git clone|&& ?node|raw\.githubusercontent/);
+});
+
 test('other tools and routes still answer', async () => {
   assert.ok((await client.listTools()).tools.length >= 8);
   assert.equal((await call('get_plugin', { id: 'sql-safety-net' })).structuredContent.id, 'sql-safety-net');

@@ -6,7 +6,7 @@
 
 A small, self-contained Node.js service that exposes the [Sigistry](https://sigistry.com) trust layer for Claude Code to AI agents through a public, read-only, authless **remote MCP server** using the Streamable HTTP transport: security-checked plugins and portable skills, independent A-to-F security scorecards for third-party MCP servers, and a local plugin-verification recipe.
 
-It reads the same `marketplace.json`, `skills.json`, and `scorecards.json` the website uses and serves them as MCP tools, so any MCP-capable agent can discover verified plugins and skills, fetch portable SKILL.md sources, get ready-to-run install commands, and check how a third-party MCP server scored before connecting to it.
+It reads the same `marketplace.json`, `skills.json`, and `scorecards.json` the website uses and serves them as MCP tools, so any MCP-capable agent can discover verified plugins and skills, fetch portable SKILL.md sources, see the install commands, and check how a third-party MCP server scored before connecting to it.
 
 ## Tools
 
@@ -15,7 +15,7 @@ It reads the same `marketplace.json`, `skills.json`, and `scorecards.json` the w
 - **list_categories** `{}`: returns the distinct categories with a plugin count each, plus the total plugin count.
 - **search_skills** `{ query?: string, plugin?: string }` and **get_skill** `{ name: string, plugin?: string }`: search verified skills the same way and fetch the full portable SKILL.md source. `name` works in any letter case. Skill names are not unique, so every result has an `id` ("plugin/skill") that `get_skill` also accepts.
 - **list_scorecards** `{}` and **get_scorecard** `{ id: string }`: list MCP servers Sigistry has independently graded (overall grade A-F) and fetch one server's full per-axis scorecard. Useful before an agent connects to a third-party MCP server.
-- **verify_plugin** `{ pluginPath?: string }`: returns the recipe to run the open-source verifier locally (the plugin code never leaves the user's machine).
+- **verify_plugin** `{}`: describes the eight checks behind the Verified badge and links to the pages where the user can run them. Reference data only: it returns no commands or scripts, and no plugin code reaches this server.
 
 ## REST API (OpenAPI)
 

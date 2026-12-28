@@ -5,7 +5,12 @@ assistant-facing directories we are not in yet. Already listed: official MCP
 registry, Glama, Smithery.
 
 Endpoint for both: `https://sigistry.com/mcp` (Streamable HTTP, authless,
-read-only). All 8 tools carry `title` + `readOnlyHint: true` annotations.
+read-only). All tools carry `title` + `readOnlyHint: true` annotations.
+
+Rule for both: no tool may return shell or script text for the agent to run, or
+tell it to follow returned steps. The Claude directory rejected the first
+submission on 2026-12-13 because `verify_plugin` returned download-and-run
+commands. Install commands are shown for the user to run.
 
 ---
 
@@ -23,8 +28,8 @@ Requirements check (all met, verified 2026-11-16):
 **Name:** Sigistry
 
 **Description:**
-> Search security-verified Claude Code plugins and portable skills, get
-> install commands, and check independent A-to-F security scorecards for
+> Search security-verified Claude Code plugins and portable skills, see
+> their install commands, and check independent A-to-F security scorecards for
 > third-party MCP servers before you connect to them. Read-only and free;
 > every verification check is published.
 
